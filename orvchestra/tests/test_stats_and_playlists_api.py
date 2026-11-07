@@ -157,3 +157,48 @@ def test_smart_playlist_lifecycle(db_conn, tmp_path):
     assert resp.status_code == 200
     assert client.get(f"/api/playlists/{playlist_id}").status_code == 404
     assert client.delete(f"/api/playlists/{playlist_id}").status_code == 404
+
+
+def test_manual_playlist_lifecycle(db_conn, tmp_path):
+    ids_by_title = _seed(db_conn, tmp_path)
+    client = _client(db_conn)
+
+    resp = client.post("/api/playlists/manual", json={"name": "Zumba", "description": "morning workout"})
+    assert resp.status_code == 200
+    playlist = resp.json()
+    assert playlist["is_smart"] is False
+    playlist_id = playlist["id"]
+
+    # A brand new manual playlist has no tracks yet.
+    assert client.get(f"/api/playlists/{playlist_id}").json()["tracks"] == []
+
+    resp = client.post(
+        f"/api/playlists/{playlist_id}/items",
+        json={"track_ids": [ids_by_title["Song Two"], ids_by_title["Song One"]]},
+    )
+    assert resp.status_code == 200
+    tracks = resp.json()["tracks"]
+    assert [t["title"] for t in tracks] == ["Song Two", "Song One"]
+    assert all("item_id" in t for t in tracks)
+
+    # Adding more appends after what's already there rather than reordering it.
+    resp = client.post(f"/api/playlists/{playlist_id}/items", json={"track_ids": [ids_by_title["Other Song"]]})
+    tracks = resp.json()["tracks"]
+    assert [t["title"] for t in tracks] == ["Song Two", "Song One", "Other Song"]
+
+    item_to_remove = next(t["item_id"] for t in tracks if t["title"] == "Song One")
+    resp = client.delete(f"/api/playlists/{playlist_id}/items/{item_to_remove}")
+    assert resp.status_code == 200
+    remaining = client.get(f"/api/playlists/{playlist_id}").json()["tracks"]
+    assert [t["title"] for t in remaining] == ["Song Two", "Other Song"]
+
+    assert client.delete(f"/api/playlists/{playlist_id}/items/999999").status_code == 404
+
+    # Can't add tracks directly to a smart playlist.
+    smart = client.post(
+        "/api/playlists", json={"name": "Rock", "rules": {"genre": "Rock"}}
+    ).json()
+    resp = client.post(f"/api/playlists/{smart['id']}/items", json={"track_ids": [ids_by_title["Song One"]]})
+    assert resp.status_code == 400
+
+    assert client.post("/api/playlists/999999/items", json={"track_ids": [ids_by_title["Song One"]]}).status_code == 404

@@ -17,6 +17,10 @@
   let minPlayCount = $state("");
   let sort = $state("title");
 
+  let manualName = $state("");
+  let creatingManual = $state(false);
+  let manualError = $state(null);
+
   async function refresh() {
     playlists = await api.playlists();
   }
@@ -37,6 +41,27 @@
     await api.deletePlaylist(id);
     if (expandedId === id) expandedId = null;
     await refresh();
+  }
+
+  async function createManual() {
+    if (!manualName.trim()) return;
+    creatingManual = true;
+    manualError = null;
+    try {
+      await api.createManualPlaylist(manualName.trim(), null);
+      manualName = "";
+      await refresh();
+    } catch (err) {
+      manualError = String(err.message || err);
+    } finally {
+      creatingManual = false;
+    }
+  }
+
+  async function removeItem(playlistId, itemId) {
+    await api.removePlaylistItem(playlistId, itemId);
+    const full = await api.playlist(playlistId);
+    expandedTracks = full.tracks ?? [];
   }
 
   async function createPlaylist() {
@@ -94,6 +119,18 @@
   </button>
 </div>
 
+<div class="section-title">New blank playlist</div>
+<p class="empty-state" style="padding: 0 0 8px; text-align: left">
+  Starts empty — add tracks from any album or track list using the ♪+ button.
+</p>
+<div style="display:flex; gap:8px; margin-bottom: 20px">
+  <input class="search-input" placeholder="Name (e.g. Zumba)" bind:value={manualName} />
+  {#if manualError}<p class="empty-state" style="padding: 4px 0">{manualError}</p>{/if}
+  <button class="badge" style="padding: 10px; font-size: 0.9rem" onclick={createManual} disabled={creatingManual}>
+    {creatingManual ? "Creating…" : "Create"}
+  </button>
+</div>
+
 <div class="section-title">Your playlists</div>
 {#if playlists.length === 0}
   <p class="empty-state">No playlists yet — build one above.</p>
@@ -116,6 +153,8 @@
                   .filter(Boolean)
                   .join(" · ") || "All tracks"}
               </div>
+            {:else}
+              <div class="row-subtitle">Playlist</div>
             {/if}
           </div>
         </button>
@@ -124,7 +163,32 @@
         </button>
       </div>
       {#if expandedId === playlist.id}
-        <TrackList tracks={expandedTracks} showArt showAlbum />
+        {#if expandedTracks.length === 0}
+          <p class="empty-state">
+            {playlist.is_smart ? "No tracks match this playlist's rules yet." : "Empty — add tracks using the ♪+ button on any track list."}
+          </p>
+        {:else}
+          <TrackList tracks={expandedTracks} showArt showAlbum />
+          {#if !playlist.is_smart}
+            <div class="row-list" style="margin-top: 4px">
+              {#each expandedTracks as track (track.item_id)}
+                <div class="row-item" style="padding: 6px 10px">
+                  <div class="row-text">
+                    <div class="row-subtitle">Remove "{track.title}" from this playlist</div>
+                  </div>
+                  <button
+                    class="icon-button"
+                    style="font-size: 0.9rem"
+                    aria-label={`Remove "${track.title}" from ${playlist.name}`}
+                    onclick={() => removeItem(playlist.id, track.item_id)}
+                  >
+                    ✕
+                  </button>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        {/if}
       {/if}
     {/each}
   </div>

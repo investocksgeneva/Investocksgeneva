@@ -49,6 +49,11 @@ export const api = {
   playlists: () => request("/api/playlists"),
   playlist: (id) => request(`/api/playlists/${encodeURIComponent(id)}`),
   createSmartPlaylist: (name, description, rules) => post("/api/playlists", { name, description, rules }),
+  createManualPlaylist: (name, description) => post("/api/playlists/manual", { name, description }),
+  addPlaylistItems: (playlistId, trackIds) =>
+    post(`/api/playlists/${encodeURIComponent(playlistId)}/items`, { track_ids: trackIds }),
+  removePlaylistItem: (playlistId, itemId) =>
+    del(`/api/playlists/${encodeURIComponent(playlistId)}/items/${encodeURIComponent(itemId)}`),
   deletePlaylist: (id) => del(`/api/playlists/${encodeURIComponent(id)}`),
 
   statsSummary: (period) => request(`/api/stats/summary?period=${encodeURIComponent(period)}`),

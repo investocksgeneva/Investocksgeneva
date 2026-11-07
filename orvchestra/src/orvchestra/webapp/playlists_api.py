@@ -1,13 +1,11 @@
-"""Smart playlists: create/list/delete a named rule set, and evaluate one
-into a track list on demand. There is no manual/static playlist creation
-yet (`playlist_items` sits unused in the schema, same as Phase 1 left it)
--- only what the phase plan explicitly asked for ("smart playlists defined
-by rules") is built here.
+"""Playlists: smart (a rule set evaluated fresh on every view) and manual
+(an explicit, ordered list of tracks materialized in `playlist_items`).
 
-Rules are stored as JSON (`playlists.rules_json`) rather than a rules
-table: the shape is small, entirely owned by this app, and evaluated fresh
-against the library on every view rather than materialized, so there is
-nothing relational about it that would benefit from its own table.
+Smart-playlist rules are stored as JSON (`playlists.rules_json`) rather
+than a rules table: the shape is small, entirely owned by this app, and
+evaluated fresh against the library on every view rather than
+materialized, so there is nothing relational about it that would benefit
+from its own table.
 """
 
 from __future__ import annotations
@@ -41,6 +39,15 @@ class CreateSmartPlaylistRequest(BaseModel):
     rules: SmartPlaylistRules
 
 
+class CreateManualPlaylistRequest(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class AddPlaylistItemsRequest(BaseModel):
+    track_ids: list[int]
+
+
 def _playlist_json(row: sqlite3.Row) -> dict[str, Any]:
     result: dict[str, Any] = {
         "id": row["id"],
@@ -67,6 +74,11 @@ def build_playlists_router(conn: sqlite3.Connection, media_base_url: str) -> API
         playlist_id = repo.create_smart_playlist(conn, body.name, body.description, rules)
         return _playlist_json(repo.get_playlist(conn, playlist_id))
 
+    @router.post("/manual")
+    async def create_manual_playlist(body: CreateManualPlaylistRequest) -> dict[str, Any]:
+        playlist_id = repo.create_manual_playlist(conn, body.name, body.description)
+        return _playlist_json(repo.get_playlist(conn, playlist_id))
+
     @router.get("/{playlist_id}")
     async def get_playlist(playlist_id: int) -> dict[str, Any]:
         row = repo.get_playlist(conn, playlist_id)
@@ -76,6 +88,11 @@ def build_playlists_router(conn: sqlite3.Connection, media_base_url: str) -> API
         if row["is_smart"]:
             rules = json.loads(row["rules_json"]) if row["rules_json"] else {}
             result["tracks"] = [track_json(t) for t in repo.evaluate_smart_playlist(conn, rules)]
+        else:
+            result["tracks"] = [
+                {**track_json(t), "item_id": t["item_id"]}
+                for t in repo.get_manual_playlist_tracks(conn, playlist_id)
+            ]
         return result
 
     @router.delete("/{playlist_id}")
@@ -83,6 +100,24 @@ def build_playlists_router(conn: sqlite3.Connection, media_base_url: str) -> API
         deleted = repo.delete_playlist(conn, playlist_id)
         if not deleted:
             raise HTTPException(404, "No such playlist")
+        return {"deleted": True}
+
+    @router.post("/{playlist_id}/items")
+    async def add_playlist_items(playlist_id: int, body: AddPlaylistItemsRequest) -> dict[str, Any]:
+        row = repo.get_playlist(conn, playlist_id)
+        if row is None:
+            raise HTTPException(404, "No such playlist")
+        if row["is_smart"]:
+            raise HTTPException(400, "Can't add tracks directly to a smart playlist")
+        if body.track_ids:
+            repo.add_tracks_to_playlist(conn, playlist_id, body.track_ids)
+        return await get_playlist(playlist_id)
+
+    @router.delete("/{playlist_id}/items/{item_id}")
+    async def remove_playlist_item(playlist_id: int, item_id: int) -> dict[str, bool]:
+        removed = repo.remove_playlist_item(conn, playlist_id, item_id)
+        if not removed:
+            raise HTTPException(404, "No such playlist item")
         return {"deleted": True}
 
     return router

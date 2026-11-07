@@ -699,3 +699,52 @@ def evaluate_smart_playlist(conn: sqlite3.Connection, rules: dict[str, Any]) -> 
     query = f"SELECT tracks.* FROM tracks WHERE {' AND '.join(clauses)} ORDER BY {order_by} LIMIT ?"
     params.append(limit)
     return conn.execute(query, params).fetchall()
+
+
+# --- manual playlists -----------------------------------------------------
+#
+# A manual playlist is a `playlists` row with is_smart=0; its track list is
+# materialized in `playlist_items` (ordered by `position`) rather than
+# evaluated from rules, since the whole point is picking exact tracks.
+
+def create_manual_playlist(conn: sqlite3.Connection, name: str, description: str | None) -> int:
+    cur = conn.execute(
+        f"INSERT INTO playlists (name, description, is_smart, created_at, updated_at) "
+        f"VALUES (?, ?, 0, {_NOW}, {_NOW})",
+        (name, description),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def add_tracks_to_playlist(conn: sqlite3.Connection, playlist_id: int, track_ids: list[int]) -> None:
+    next_position = conn.execute(
+        "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_items WHERE playlist_id = ?",
+        (playlist_id,),
+    ).fetchone()[0]
+    conn.executemany(
+        "INSERT INTO playlist_items (playlist_id, track_id, position) VALUES (?, ?, ?)",
+        [(playlist_id, track_id, next_position + i) for i, track_id in enumerate(track_ids)],
+    )
+    conn.execute(f"UPDATE playlists SET updated_at = {_NOW} WHERE id = ?", (playlist_id,))
+    conn.commit()
+
+
+def remove_playlist_item(conn: sqlite3.Connection, playlist_id: int, item_id: int) -> bool:
+    cur = conn.execute(
+        "DELETE FROM playlist_items WHERE id = ? AND playlist_id = ?", (item_id, playlist_id)
+    )
+    if cur.rowcount:
+        conn.execute(f"UPDATE playlists SET updated_at = {_NOW} WHERE id = ?", (playlist_id,))
+    conn.commit()
+    return cur.rowcount > 0
+
+
+def get_manual_playlist_tracks(conn: sqlite3.Connection, playlist_id: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT tracks.*, playlist_items.id AS item_id FROM playlist_items "
+        "JOIN tracks ON tracks.id = playlist_items.track_id "
+        "WHERE playlist_items.playlist_id = ? AND tracks.online = 1 "
+        "ORDER BY playlist_items.position",
+        (playlist_id,),
+    ).fetchall()
