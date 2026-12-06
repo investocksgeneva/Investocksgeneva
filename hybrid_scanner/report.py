@@ -16,7 +16,7 @@ from typing import Iterable
 import pandas as pd
 
 from .models import EntrySignal, ScanReport
-from .positions import PositionReview, attention_summary
+from .positions import PositionReview, account_totals, attention_summary
 from .tracking import TrackedSignal
 
 _CSS = """
@@ -42,7 +42,7 @@ th { color:var(--muted); font-weight:600; } td.num, th.num { text-align:right; f
 .card h3 { margin:0 0 4px; font-size:17px; } .card p { margin:4px 0; color:var(--muted); }
 .levels { display:flex; flex-wrap:wrap; gap:16px; margin:8px 0; font-variant-numeric:tabular-nums; }
 .stop { color:var(--bad); } .target { color:var(--good); } .extended { color:var(--warn); }
-.status { font-weight:600; } .gain { color:var(--good); } .loss { color:var(--bad); }
+.status { font-weight:600; } tr.total td { border-bottom:2px solid var(--line); } .gain { color:var(--good); } .loss { color:var(--bad); }
 img { max-width:100%; height:auto; border-radius:6px; margin-top:8px; }
 .note { color:var(--muted); font-size:13px; }
 .empty { color:var(--muted); font-style:italic; }
@@ -200,12 +200,16 @@ def _positions_section(reviews: list[PositionReview], problems: list[str]) -> li
         parts.append('<p class="note">Your holdings at your buy price, as of the latest close. Nothing is closed '
                      "automatically: stop and target are reference levels for your decision. "
                      "R = profit or loss in units of (buy price − stop).</p>")
+        totals = {t.account: t for t in account_totals(reviews)}
+        by_acct = bool(totals)
         rows = []
-        for r in reviews:
+        for n, r in enumerate(reviews):
             p = r.position
             pnl = "" if r.pnl_pct is None else ("gain" if r.pnl_pct >= 0 else "loss")
+            acct = (p.account or "(no account)") if by_acct else None
             rows.append(
-                f"<tr><td>{_e(p.ticker)}</td><td>{p.bought_on:%Y-%m-%d}</td>"
+                "<tr>" + (f"<td>{_e(acct)}</td>" if by_acct else "")
+                + f"<td>{_e(p.ticker)}</td><td>{p.bought_on:%Y-%m-%d}</td>"
                 f"<td class='num'>{_fmt(p.price)}</td><td class='num'>{_fmt(r.last_close)}</td>"
                 f"<td class='num {pnl}'>{_fmt(r.pnl_pct, '+.1%')}</td>"
                 f"<td class='num {pnl}'>{_fmt(r.pnl_value, '+,.0f')}</td>"
@@ -215,7 +219,14 @@ def _positions_section(reviews: list[PositionReview], problems: list[str]) -> li
                 f"<td class='status {_POSITION_CSS[r.status]}'>{_e(r.label)}</td>"
                 f"<td class='note'>{_e('; '.join(r.notes))}"
                 + (f" · levels: {_e(p.levels_from)}" if p.levels_from else "") + "</td></tr>")
-        parts.append('<div class="scroll"><table><tr><th>Ticker</th><th>Bought</th><th class="num">Buy price</th>'
+            last_of_acct = n + 1 == len(reviews) or reviews[n + 1].position.account != p.account
+            if by_acct and last_of_acct:
+                t = totals[acct]
+                cls = "" if t.pnl_value is None else ("gain" if t.pnl_value >= 0 else "loss")
+                rows.append(f"<tr class='total'><td colspan='6'><b>{_e(t.account)} total</b> · {t.positions} "
+                            f"position(s) · value ${_fmt(t.value, ',.0f')}</td>"
+                            f"<td class='num {cls}'><b>{_fmt(t.pnl_value, '+,.0f')}</b></td><td colspan='6'></td></tr>")
+        parts.append('<div class="scroll"><table><tr>' + ("<th>Account</th>" if by_acct else "") + '<th>Ticker</th><th>Bought</th><th class="num">Buy price</th>'
                      '<th class="num">Now</th><th class="num">P/L</th><th class="num">P/L $</th>'
                      '<th class="num">R</th><th class="num">Stop</th><th class="num">Target</th>'
                      '<th class="num">Days</th><th>Status</th><th>Notes</th></tr>'
