@@ -97,6 +97,14 @@ EOF
 else
   ok "Kept your existing settings.env"
 fi
+if [ ! -f "$HOME_DIR/positions.csv" ]; then
+  (cd "$REPO" && "$REPO/.venv/bin/python" -c \
+    'import sys; from hybrid_scanner.positions import TEMPLATE; open(sys.argv[1], "w").write(TEMPLATE)' \
+    "$HOME_DIR/positions.csv")
+  ok "Created positions.csv — list the stocks you hold; each report reviews them"
+else
+  ok "Kept your existing positions.csv"
+fi
 chmod +x "$REPO/hybrid_scanner/mac/"*.sh
 
 # --------------------------------------------------------------------------- #
@@ -130,6 +138,10 @@ shortcut "Edit settings" <<'BODY'
 # Double-click to change account size, risk per trade and other options.
 open -e "$HYBRID_HOME/settings.env"
 BODY
+shortcut "Edit positions" <<'BODY'
+# Double-click to list the stocks you hold. One line per position; delete it when you sell.
+open -e "$HYBRID_HOME/positions.csv"
+BODY
 shortcut "Update scanner" <<'BODY'
 # Double-click to download the latest version of the scanner and reinstall.
 cd "$REPO" || exit 1
@@ -148,6 +160,7 @@ DOUBLE-CLICK SHORTCUTS (in this folder)
   Run scan now.command        scan the S&P 500 now (~2 min), then open the report
   Open latest report.command  open the most recent report in your browser
   Edit settings.command       change account size, risk per trade, options
+  Edit positions.command      list the stocks you hold; every report checks them
   Update scanner.command      download the latest version and reinstall
 
   First time only: if macOS asks "Are you sure you want to open it?", click Open.
@@ -156,6 +169,7 @@ THE SAME IN TERMINAL (copy and paste)
   Run a scan now:          "$REPO/hybrid_scanner/mac/run_scan.sh"
   Open latest report:      open "$HOME_DIR/latest-report.html"
   Edit settings:           open -e "$HOME_DIR/settings.env"
+  Edit positions:          open -e "$HOME_DIR/positions.csv"
   Update the scanner:      cd "$REPO" && git pull && ./hybrid_scanner/mac/install.sh --no-test
   Change the scan time:    cd "$REPO" && SCAN_HOUR=8 SCAN_MINUTE=0 ./hybrid_scanner/mac/install.sh --no-test
   Is the schedule active?  launchctl list | grep hybridscanner
@@ -165,9 +179,17 @@ WHERE THINGS ARE
   Reports (one folder per day, kept 90 days):  $HOME_DIR/reports/
   Latest report:                               $HOME_DIR/latest-report.html
   Settings:                                    $HOME_DIR/settings.env
+  Your positions:                              $HOME_DIR/positions.csv
   Logs (if something fails):                   $HOME_DIR/logs/
 
 READING A REPORT
+  My positions      each stock in positions.csv: buy price, today's price, profit/loss
+                    in % and R, stop and target, and a status:
+                      ● Holding — trend intact      ◐ Weakening — below its 20-day average
+                      ✓ At or above target          ↘ Hit target, now back below it
+                      ✗ Below your stop
+                    Nothing is sold for you; the status is there to help you decide.
+                    Blank stop/target are taken from the scanner's signal for that stock.
   Entry signals     stock, entry, stop, target, number of shares, chart.
                     Prices are from the signal day's close; check the live price first.
   Watch list        pulled back nicely, no trigger yet; candidates for the next days.
@@ -175,7 +197,7 @@ READING A REPORT
 
 Research output, not investment advice.
 GUIDE
-ok "Shortcuts: Run scan now · Open latest report · Edit settings · Update scanner · HOW TO USE.txt"
+ok "Shortcuts: Run scan now · Open latest report · Edit settings · Edit positions · Update scanner · HOW TO USE.txt"
 
 # --------------------------------------------------------------------------- #
 if [ "$TEST" = 1 ]; then

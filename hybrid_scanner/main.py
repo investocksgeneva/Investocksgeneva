@@ -182,6 +182,48 @@ def alert_header(report: ScanReport, signals: list[EntrySignal], window: int, ti
     return "\n".join(lines)
 
 
+def review_holdings(path: Path, gen, cfg, provider, prepared, history, log):
+    """Read and review the positions file. Returns (reviews, problems), or
+    None if the file doesn't exist (the feature is simply not in use)."""
+    from .positions import fill_levels_from_signals, read_positions, review_positions
+
+    if not path.exists():
+        return None
+    positions, problems = read_positions(path)
+    frames = {t: p.df for t, p in prepared.items()}
+    missing = sorted({p.ticker for p in positions} - set(frames))
+    if missing:  # holdings outside the scanned universe
+        dc = cfg.data
+        extra, errors = load_universe(provider, missing, dc.timeframe, dc.period, 1)
+        for t, df in extra.items():
+            frames[t] = drop_incomplete_daily_bar(df) if dc.drop_incomplete_bar and dc.timeframe == "1d" \
+                and dc.source != "synthetic" else df
+        problems += [f"{t}: no price data ({e})" for t, e in errors.items()]
+    for t in {p.ticker for p in positions} & set(prepared):
+        if t not in history:
+            history[t] = gen.signal_history(prepared[t])
+    fill_levels_from_signals(positions, history)
+    reviews = review_positions(positions, frames, fast_ma=cfg.pullback.ma_period)
+    log.info("Reviewed %d open position(s) from %s", len(reviews), path)
+    return reviews, problems
+
+
+def print_holdings(reviews, problems) -> None:
+    _print_header(f"My positions  ({len(reviews)})")
+    for r in reviews:
+        p = r.position
+        if r.last_close is None:
+            print(f"  {p.ticker:<6} bought {p.bought_on:%Y-%m-%d} @ {p.price:,.2f}  {r.label}")
+            continue
+        rr = f"{r.r_now:+.2f}R" if r.r_now is not None else "  –  "
+        print(f"  {p.ticker:<6} bought {p.bought_on:%Y-%m-%d} @ {p.price:>9,.2f}  now {r.last_close:>9,.2f}  "
+              f"{r.pnl_pct:+.1%}  {rr}  {r.label}" + (f"  ({'; '.join(r.notes)})" if r.notes else ""))
+    if not reviews:
+        print("  none")
+    for msg in problems:
+        print(f"  ⚠ positions file {msg}")
+
+
 def run_portfolio_backtest(gen, cfg, prepared, history, benchmark, export: bool, plot: bool):
     """Run and print the portfolio-level backtest; optionally export/plot."""
     from .portfolio import PortfolioBacktester
@@ -264,6 +306,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--alert-title", default="Hybrid scan", help="title line of the alert header")
     g.add_argument("--track", type=int, default=0, metavar="N",
                    help="follow up on signals from the previous N trading days (target hit, stopped, still valid…)")
+    g.add_argument("--positions", metavar="CSV",
+                   help="your open positions (ticker, bought_on, price, shares, stop, target) — reviewed every run")
     g.add_argument("--output-dir", metavar="DIR", help="write CSVs and charts here instead of ./output")
     g.add_argument("--report", metavar="PATH", help="write a self-contained HTML report (signals, charts, watch list)")
     g.add_argument("--state-file", metavar="PATH",
@@ -425,13 +469,19 @@ def main(argv: list[str] | None = None) -> int:
         if not tracked:
             print("  none")
 
+    holdings = None
+    if args.positions:
+        holdings = review_holdings(Path(args.positions), gen, cfg, provider, prepared, history, log)
+        if holdings is not None:
+            print_holdings(*holdings)
+
     report_path = None
     if args.report:
         from .report import write_html_report
 
         report_path = write_html_report(args.report, report, to_alert, title=args.alert_title,
                                         n_tickers=len(prepared), window=args.alert_window, plots=plots,
-                                        recent=tracked, recent_window=args.track)
+                                        recent=tracked, recent_window=args.track, positions=holdings)
         log.info("Wrote report %s", report_path)
 
     dry = not args.live_alerts
@@ -439,7 +489,8 @@ def main(argv: list[str] | None = None) -> int:
     notifiers = []
     try:
         for name in args.notify:
-            notifiers.append(_make_notifier(name, cfg, header, dry, report, to_alert, args.alert_title, report_path))
+            notifiers.append(_make_notifier(name, cfg, header, dry, report, to_alert, args.alert_title, report_path,
+                                            holdings[0] if holdings else None))
     except ValueError as exc:  # missing webhook credentials
         print(f"Alert configuration error: {exc}", file=sys.stderr)
         return 2
@@ -456,7 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _make_notifier(name, cfg, header, dry, report, signals, title, report_path):
+def _make_notifier(name, cfg, header, dry, report, signals, title, report_path, positions=None):
     if name == "console":
         return ConsoleNotifier()
     if name == "discord":
@@ -466,7 +517,7 @@ def _make_notifier(name, cfg, header, dry, report, signals, title, report_path):
     if name == "macos":
         from .report import summarize_for_notification
 
-        message, subtitle = summarize_for_notification(report, signals)
+        message, subtitle = summarize_for_notification(report, signals, positions)
         as_of = pd.Timestamp(report.as_of).strftime("%Y-%m-%d") if report.as_of is not None else ""
         return MacNotifier(f"{title} — {as_of}", message, subtitle, open_path=report_path)
     raise ValueError(f"unknown notifier {name!r}")

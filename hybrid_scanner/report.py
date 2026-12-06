@@ -16,6 +16,7 @@ from typing import Iterable
 import pandas as pd
 
 from .models import EntrySignal, ScanReport
+from .positions import PositionReview, attention_summary
 from .tracking import TrackedSignal
 
 _CSS = """
@@ -41,7 +42,7 @@ th { color:var(--muted); font-weight:600; } td.num, th.num { text-align:right; f
 .card h3 { margin:0 0 4px; font-size:17px; } .card p { margin:4px 0; color:var(--muted); }
 .levels { display:flex; flex-wrap:wrap; gap:16px; margin:8px 0; font-variant-numeric:tabular-nums; }
 .stop { color:var(--bad); } .target { color:var(--good); } .extended { color:var(--warn); }
-.status { font-weight:600; }
+.status { font-weight:600; } .gain { color:var(--good); } .loss { color:var(--bad); }
 img { max-width:100%; height:auto; border-radius:6px; margin-top:8px; }
 .note { color:var(--muted); font-size:13px; }
 .empty { color:var(--muted); font-style:italic; }
@@ -76,6 +77,7 @@ def write_html_report(
     plots: dict[tuple[str, object], Path] | None = None,
     recent: list[TrackedSignal] | None = None,
     recent_window: int = 0,
+    positions: tuple[list[PositionReview], list[str]] | None = None,
 ) -> Path:
     """Write the report and return its path."""
     plots = plots or {}
@@ -93,8 +95,10 @@ def write_html_report(
         f'<div class="kpi"><b>{len(report.pending_setups)}</b><span>pending setups</span></div>',
         f'<div class="kpi"><b>{len(signals)}</b><span>entry signals</span></div>',
         "</div>",
-        "<h2>Entry signals</h2>",
     ]
+    if positions is not None:
+        parts += _positions_section(*positions)
+    parts.append("<h2>Entry signals</h2>")
     if signals:
         parts.append('<p class="note">Levels are as of each signal\'s bar — re-check the live price before acting. '
                      "Not investment advice.</p>")
@@ -186,7 +190,46 @@ def write_html_report(
     return path
 
 
-def summarize_for_notification(report: ScanReport, signals: Iterable[EntrySignal]) -> tuple[str, str]:
+_POSITION_CSS = {"below_stop": "stop", "gave_back": "extended", "above_target": "target", "weakening": "extended",
+                 "holding": "", "waiting": ""}
+
+
+def _positions_section(reviews: list[PositionReview], problems: list[str]) -> list[str]:
+    parts = ["<h2>My positions</h2>"]
+    if reviews:
+        parts.append('<p class="note">Your holdings at your buy price, as of the latest close. Nothing is closed '
+                     "automatically: stop and target are reference levels for your decision. "
+                     "R = profit or loss in units of (buy price − stop).</p>")
+        rows = []
+        for r in reviews:
+            p = r.position
+            pnl = "" if r.pnl_pct is None else ("gain" if r.pnl_pct >= 0 else "loss")
+            rows.append(
+                f"<tr><td>{_e(p.ticker)}</td><td>{p.bought_on:%Y-%m-%d}</td>"
+                f"<td class='num'>{_fmt(p.price)}</td><td class='num'>{_fmt(r.last_close)}</td>"
+                f"<td class='num {pnl}'>{_fmt(r.pnl_pct, '+.1%')}</td>"
+                f"<td class='num {pnl}'>{_fmt(r.pnl_value, '+,.0f')}</td>"
+                f"<td class='num'>{_fmt(r.r_now, '+.2f')}</td>"
+                f"<td class='num stop'>{_fmt(p.stop)}</td><td class='num target'>{_fmt(p.target)}</td>"
+                f"<td class='num'>{r.days_held}</td>"
+                f"<td class='status {_POSITION_CSS[r.status]}'>{_e(r.label)}</td>"
+                f"<td class='note'>{_e('; '.join(r.notes))}"
+                + (f" · levels: {_e(p.levels_from)}" if p.levels_from else "") + "</td></tr>")
+        parts.append('<div class="scroll"><table><tr><th>Ticker</th><th>Bought</th><th class="num">Buy price</th>'
+                     '<th class="num">Now</th><th class="num">P/L</th><th class="num">P/L $</th>'
+                     '<th class="num">R</th><th class="num">Stop</th><th class="num">Target</th>'
+                     '<th class="num">Days</th><th>Status</th><th>Notes</th></tr>'
+                     f"{''.join(rows)}</table></div>")
+    else:
+        parts.append('<p class="empty">No open positions listed. Add them in positions.csv '
+                     "(double-click “Edit positions” in your HybridScanner folder).</p>")
+    if problems:
+        parts.append("<p><b>Could not read part of positions.csv:</b> " + _e("; ".join(problems)) + "</p>")
+    return parts
+
+
+def summarize_for_notification(report: ScanReport, signals: Iterable[EntrySignal],
+                               positions: list[PositionReview] | None = None) -> tuple[str, str]:
     """(message, subtitle) for a desktop notification — short by design."""
     sigs = list(signals)
     if sigs:
@@ -198,4 +241,7 @@ def summarize_for_notification(report: ScanReport, signals: Iterable[EntrySignal
     subtitle = f"Watch: {watch}" if watch else f"{len(report.momentum_candidates)} momentum candidates"
     if report.errors:
         subtitle += f" · ⚠️ {len(report.errors)} failed to load"
+    alerts = attention_summary(positions or [])
+    if alerts:  # your own holdings first: they need a decision
+        subtitle = f"{alerts} · {subtitle}"
     return message, subtitle
