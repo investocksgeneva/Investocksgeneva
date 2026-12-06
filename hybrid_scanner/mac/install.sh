@@ -190,6 +190,8 @@ READING A REPORT
                       ✗ Below your stop
                     Nothing is sold for you; the status is there to help you decide.
                     Blank stop/target are taken from the scanner's signal for that stock.
+                    Optional 7th column "account" groups positions per account, with totals.
+                    Broker symbols such as EXPD.NYSE or CINF.NAS can be typed as they are.
   Entry signals     stock, entry, stop, target, number of shares, chart.
                     Prices are from the signal day's close; check the live price first.
   Watch list        pulled back nicely, no trigger yet; candidates for the next days.

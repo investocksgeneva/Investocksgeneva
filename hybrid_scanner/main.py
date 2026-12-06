@@ -209,9 +209,18 @@ def review_holdings(path: Path, gen, cfg, provider, prepared, history, log):
 
 
 def print_holdings(reviews, problems) -> None:
+    from .positions import account_totals
+
     _print_header(f"My positions  ({len(reviews)})")
+    totals = {t.account: t for t in account_totals(reviews)}
+    shown = None
     for r in reviews:
         p = r.position
+        if totals and p.account != shown:
+            shown = p.account
+            t = totals[p.account or "(no account)"]
+            pnl = f"  P/L {t.pnl_value:+,.0f}" if t.pnl_value is not None else ""
+            print(f"  [{t.account}]  {t.positions} position(s){pnl}")
         if r.last_close is None:
             print(f"  {p.ticker:<6} bought {p.bought_on:%Y-%m-%d} @ {p.price:,.2f}  {r.label}")
             continue

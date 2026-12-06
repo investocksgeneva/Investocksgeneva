@@ -126,15 +126,22 @@ report checks it, at **your** buy price, until you remove it. Double-click
 **Edit positions** and add one line per stock:
 
 ```
-ticker, bought_on, price, shares, stop, target
-NVDA,   2026-10-14, 183.20, 50, ,
-JCI,    2026-10-15, 98.40, 100, 94.10, 107.00
+ticker, bought_on, price, shares, stop, target, account
+NVDA,   2026-10-14, 183.20, 50, , , Account 1
+EXPD.NYSE, 2026-11-20, 201.50, 0.5, 194.13, 232.65, Account 2
 ```
 
 * **stop** and **target** are optional. Left empty, they are taken from the
   scanner's signal for that stock (on or up to 10 days before your buy date).
 * **shares** is optional and only used for profit and loss in dollars.
 * Dates can be `2026-10-14` or `14.10.2026`.
+* **account** is optional. With it, the report groups positions by account,
+  with each account's total value and profit or loss. The same stock can be
+  listed once per account.
+* Symbols can be copied straight from MetaTrader: `EXPD.NYSE`, `CINF.NAS` and
+  `CBOE.US` are read as EXPD, CINF and CBOE.
+* If you raise a stop later, the notes may say *"touched stop"* for an earlier
+  dip below the new level.
 * When you sell, delete the line.
 
 Each position gets a status. Nothing is sold for you; it is there to help you

@@ -140,3 +140,50 @@ def test_cli_positions(tmp_path, monkeypatch, capsys):
     assert main(["--source", "synthetic", "--tickers", "AAA", "--positions", str(tmp_path / "nope.csv"),
                  "--report", "n.html"]) == 0
     assert "My positions" not in (tmp_path / "n.html").read_text()
+
+
+@pytest.mark.parametrize("raw, want", [
+    ("EXPD.NYSE", "EXPD"), ("cinf.nas", "CINF"), ("CBOE.US", "CBOE"), ("#AAPL", "AAPL"),
+    ("NYSE:PGR", "PGR"), ("SAP_US", "SAP"), ("BRK.B", "BRK-B"), ("CBOE", "CBOE"), ("HPQ", "HPQ"),
+])
+def test_broker_symbols(raw, want):
+    from hybrid_scanner.positions import normalize_symbol
+
+    assert normalize_symbol(raw) == want
+
+
+def test_account_column_groups_and_totals(tmp_path):
+    from hybrid_scanner.positions import account_totals, review_positions
+
+    f = tmp_path / "positions.csv"
+    f.write_text(TEMPLATE + "PGR.NYSE, 2026-10-01, 100, 1, 96, 108, Account 1\n"
+                 "CNC.NYSE, 2026-10-01, 100, 2, 96, 108, Account 2\n"
+                 "PGR.NYSE, 2026-10-01, 100, 2, 96, 108, Account 2\n"
+                 "HPQ.NYSE, 2026-10-01, 100, 1, 96, 108, Account 1\n")
+    positions, problems = read_positions(f)
+    assert problems == [] and [p.ticker for p in positions] == ["PGR", "CNC", "PGR", "HPQ"]
+    frames = {t: _rising_then([99, 95, 94]) for t in ("PGR", "CNC", "HPQ")}
+    reviews = review_positions(positions, frames)
+    assert [(r.position.account, r.position.ticker) for r in reviews] == [
+        ("Account 1", "PGR"), ("Account 1", "HPQ"), ("Account 2", "CNC"), ("Account 2", "PGR")]
+    totals = account_totals(reviews)
+    assert [(t.account, t.positions, t.pnl_value) for t in totals] == [("Account 1", 2, -12.0), ("Account 2", 2, -24.0)]
+    # The same stock in two accounts is named once in the notification.
+    assert attention_summary(reviews).count("PGR") == 1
+    report = ScanReport(as_of=datetime(2026, 10, 5), signals=[], momentum_candidates=[], rejections=[])
+    html = write_html_report(tmp_path / "r.html", report, [], title="Scan", n_tickers=1,
+                             positions=(reviews, [])).read_text()
+    assert "<th>Account</th>" in html and "Account 2 total" in html and "-24" in html
+
+
+def test_no_account_column_means_no_grouping():
+    from hybrid_scanner.positions import account_totals
+
+    assert account_totals([review_position(_pos(), _rising_then([101]))]) == []
+
+
+def test_old_header_still_reads_account(tmp_path):
+    f = tmp_path / "positions.csv"
+    f.write_text("ticker, bought_on, price, shares, stop, target\nEXPD.NYSE, 2026-11-20, 201.5, 0.5, , , Account 2\n")
+    (p,), _ = read_positions(f)
+    assert (p.ticker, p.account, p.stop) == ("EXPD", "Account 2", None)

@@ -18,6 +18,11 @@ The positions file is plain CSV, editable in TextEdit::
 ``shares``, ``stop`` and ``target`` are optional. A blank stop or target is
 filled from the scanner signal that fired on or just before the buy date.
 Dates may be ``YYYY-MM-DD``, ``DD.MM.YYYY`` or ``DD/MM/YYYY``.
+
+An optional ``account`` column groups the report by account, with subtotals.
+Broker symbols are accepted as typed: ``EXPD.NYSE``, ``CINF.NAS`` and
+``CBOE.US`` become EXPD, CINF and CBOE; share classes such as ``BRK.B``
+become Yahoo's ``BRK-B``.
 """
 
 from __future__ import annotations
@@ -34,14 +39,18 @@ from .models import EntrySignal
 #: How far before the buy date a signal may be and still supply stop/target.
 SIGNAL_LOOKBACK_DAYS = 10
 
-COLUMNS = ("ticker", "bought_on", "price", "shares", "stop", "target")
+COLUMNS = ("ticker", "bought_on", "price", "shares", "stop", "target", "account")
 _ALIASES = {
     "symbol": "ticker", "stock": "ticker",
     "date": "bought_on", "bought": "bought_on", "buy_date": "bought_on", "entry_date": "bought_on",
     "entry": "price", "entry_price": "price", "buy_price": "price", "cost": "price",
     "qty": "shares", "quantity": "shares", "stop_loss": "stop", "sl": "stop", "tp": "target",
-    "target_price": "target",
+    "target_price": "target", "acct": "account", "portfolio": "account",
 }
+
+#: Exchange suffixes brokers append to US symbols (MetaTrader and others).
+EXCHANGE_SUFFIXES = {"NYSE", "NAS", "NASDAQ", "NSDQ", "US", "ARCA", "NYSEARCA", "AMEX", "BATS", "CBOE",
+                     "N", "O", "OQ", "Q", "K", "P", "XNYS", "XNAS"}
 
 STATUS_LABELS = {
     "below_stop": "✗ Below your stop",
@@ -66,6 +75,7 @@ class Position:
     target: float | None = None
     #: Where stop/target came from: "you", "signal 10-14", or "" (none).
     levels_from: str = ""
+    account: str = ""
 
 
 @dataclass
@@ -91,6 +101,23 @@ class PositionReview:
 def _number(text: str) -> float | None:
     text = text.strip().replace("$", "").replace("'", "").replace(" ", "")
     return float(text) if text else None
+
+
+def normalize_symbol(text: str) -> str:
+    """Broker symbol → Yahoo ticker: 'EXPD.NYSE' → 'EXPD', '#AAPL' → 'AAPL',
+    'BRK.B' → 'BRK-B'."""
+    sym = text.strip().upper().lstrip("#")
+    for sep in (".", ":", "_"):
+        if sep in sym:
+            base, suffix = sym.rsplit(sep, 1)
+            if suffix in EXCHANGE_SUFFIXES:
+                sym = base
+                break
+    if ":" in sym:  # 'NYSE:EXPD'
+        prefix, rest = sym.split(":", 1)
+        if prefix in EXCHANGE_SUFFIXES:
+            sym = rest
+    return sym.replace(".", "-")
 
 
 def _date(text: str) -> pd.Timestamp:
@@ -119,19 +146,22 @@ def read_positions(path: str | Path) -> tuple[list[Position], list[str]]:
     if first and _ALIASES.get(first[0], first[0]) == "ticker":
         columns = [_ALIASES.get(c, c) for c in first]
         parsed = parsed[1:]
+    if "account" not in columns:  # older header: a value after the last column is the account
+        columns.append("account")
 
     positions, problems = [], []
     for n, cells in parsed:
         rec = {col: (cells[i] if i < len(cells) else "") for i, col in enumerate(columns)}
         try:
-            ticker = rec.get("ticker", "").upper()
+            ticker = normalize_symbol(rec.get("ticker", ""))
             if not ticker:
                 raise ValueError("no ticker")
             price = _number(rec.get("price", ""))
             if price is None or price <= 0:
                 raise ValueError("buy price missing")
             pos = Position(ticker, _date(rec.get("bought_on", "")), price, _number(rec.get("shares", "")),
-                           _number(rec.get("stop", "")), _number(rec.get("target", "")))
+                           _number(rec.get("stop", "")), _number(rec.get("target", "")),
+                           account=rec.get("account", "").strip())
         except ValueError as exc:
             problems.append(f"line {n}: {exc}")
             continue
@@ -218,12 +248,38 @@ def review_position(pos: Position, df: pd.DataFrame | None, fast_ma: int = 20, s
 
 
 def review_positions(positions: list[Position], frames: dict[str, pd.DataFrame], **kw) -> list[PositionReview]:
-    return [review_position(p, frames.get(p.ticker), **kw) for p in positions]
+    """Reviews grouped by account (in file order of first appearance)."""
+    order = {a: i for i, a in enumerate(dict.fromkeys(p.account for p in positions))}
+    ranked = sorted(positions, key=lambda p: order[p.account])  # stable: keeps file order within an account
+    return [review_position(p, frames.get(p.ticker), **kw) for p in ranked]
+
+
+@dataclass
+class AccountTotal:
+    account: str
+    positions: int
+    value: float | None      # shares × last close, over positions with shares
+    pnl_value: float | None  # sum of P/L $ over positions with shares
+
+
+def account_totals(reviews: list[PositionReview]) -> list[AccountTotal]:
+    """Per-account subtotals, only when the file uses the account column."""
+    if not any(r.position.account for r in reviews):
+        return []
+    out = []
+    for acct in dict.fromkeys(r.position.account for r in reviews):
+        rs = [r for r in reviews if r.position.account == acct]
+        sized = [r for r in rs if r.position.shares and r.last_close is not None]
+        out.append(AccountTotal(acct or "(no account)", len(rs),
+                                sum(r.position.shares * r.last_close for r in sized) if sized else None,
+                                sum(r.pnl_value for r in sized) if sized else None))
+    return out
 
 
 def attention_summary(reviews: list[PositionReview]) -> str:
     """Short text for the notification, e.g. '⚠ NVDA below stop · JCI at target'."""
-    items = [f"{r.position.ticker} {ATTENTION[r.status]}" for r in reviews if r.status in ATTENTION]
+    items = list(dict.fromkeys(f"{r.position.ticker} {ATTENTION[r.status]}"
+                               for r in reviews if r.status in ATTENTION))  # same stock in two accounts: once
     return ("⚠ " + " · ".join(items)) if items else ""
 
 
@@ -237,9 +293,14 @@ TEMPLATE = """\
 #   shares     how many (optional — for profit/loss in dollars)
 #   stop       optional; leave empty to use the scanner signal's stop
 #   target     optional; leave empty to use the scanner signal's target
+#   account    optional; a name for the account, e.g. Account 1 — the report
+#              groups positions by account, with totals
 #
-# Example (delete the # at the start to use it):
-# NVDA, 2026-10-14, 183.20, 50, ,
+# Broker symbols work as typed: EXPD.NYSE, CINF.NAS and CBOE.US are fine.
 #
-ticker, bought_on, price, shares, stop, target
+# Examples (delete the # at the start to use them):
+# NVDA, 2026-10-14, 183.20, 50, , , Account 1
+# EXPD.NYSE, 2026-11-20, 201.50, 0.5, 194.13, 232.65, Account 2
+#
+ticker, bought_on, price, shares, stop, target, account
 """
