@@ -144,7 +144,9 @@ cd ~/Investocksgeneva && ./hybrid_scanner/mac/install.sh
 
 The new CLI options also work on any OS: `--output-dir DIR`, `--report
 report.html` (a self-contained HTML report), `--state-file` (stay quiet on
-market holidays), and `--notify macos`.
+market holidays), `--track N` (follow up on recent signals), `--positions
+positions.csv` (review your own open holdings every run; see
+`positions.py`), and `--notify macos`.
 
 ## Discord scan on GitHub Actions (manual)
 

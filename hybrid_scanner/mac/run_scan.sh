@@ -5,6 +5,7 @@
 # Writes   ~/HybridScanner/reports/YYYY-MM-DD/report.html (+ CSVs, charts)
 # Links    ~/HybridScanner/latest-report.html to the newest report
 # Shows    a macOS notification with the signals and watch list
+# Reviews  your holdings in ~/HybridScanner/positions.csv (if present)
 # Logs to  ~/HybridScanner/logs/scan-YYYY-MM-DD.log
 #
 # Personal settings (account size, risk, extra options) live in
@@ -48,7 +49,7 @@ scan() {
     --equity "$ACCOUNT_EQUITY" --risk "$RISK_PER_TRADE" \
     --export --plot --output-dir "$OUT" --report "$OUT/report.html" \
     --state-file "$HOME_DIR/state/last_bar.txt" \
-    --track 5 --notify macos --alert-title "Hybrid scan" $EXTRA_ARGS
+    --track 5 --positions "$HOME_DIR/positions.csv" --notify macos --alert-title "Hybrid scan" $EXTRA_ARGS
 }
 if [ -t 1 ]; then
   # Run by hand in Terminal: show progress as well as logging it.

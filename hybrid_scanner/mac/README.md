@@ -76,6 +76,7 @@ Open your **HybridScanner** folder: in Finder press ⇧⌘H, then double-click
 | **Run scan now** | Scans the S&P 500 (about 2 minutes, with progress shown), then opens the report |
 | **Open latest report** | Opens the most recent report in your browser |
 | **Edit settings** | Opens your account size and risk settings in TextEdit |
+| **Edit positions** | Opens your list of stocks you hold, which every report checks |
 | **Update scanner** | Downloads the latest version and reinstalls it |
 | **HOW TO USE.txt** | A one-page cheat sheet with every command |
 
@@ -96,6 +97,8 @@ to open it?"*. Click **Open**.
 
 Each report shows:
 
+* **my positions**: the stocks you hold (see below), with profit or loss and a
+  status;
 * the **entry signals**, with entry, stop, target, position size and a chart
   for each;
 * **recent signals** from the previous 5 trading days, with what happened since:
@@ -115,6 +118,39 @@ silent and writes nothing.
 
 **If your Mac is asleep** at 23:00, the scan runs as soon as it wakes. If the
 Mac is **shut down**, that day's scan is skipped.
+
+## Your positions
+
+If you don't place real stop or target orders, list what you hold and every
+report checks it, at **your** buy price, until you remove it. Double-click
+**Edit positions** and add one line per stock:
+
+```
+ticker, bought_on, price, shares, stop, target
+NVDA,   2026-10-14, 183.20, 50, ,
+JCI,    2026-10-15, 98.40, 100, 94.10, 107.00
+```
+
+* **stop** and **target** are optional. Left empty, they are taken from the
+  scanner's signal for that stock (on or up to 10 days before your buy date).
+* **shares** is optional and only used for profit and loss in dollars.
+* Dates can be `2026-10-14` or `14.10.2026`.
+* When you sell, delete the line.
+
+Each position gets a status. Nothing is sold for you; it is there to help you
+decide:
+
+| Status | Meaning |
+|---|---|
+| ● Holding | Above its 20-day average, between stop and target |
+| ◐ Weakening | Closed below its 20-day average: momentum is fading |
+| ✓ At or above target | Reached the target and is still there |
+| ↘ Hit target, now back below it | Reached the target, then gave some back |
+| ✗ Below your stop | Closed below the stop level |
+
+The notes column adds details such as *"touched stop 10-22, recovered"* or
+*"−4.5% from high since purchase"*. If a position needs a decision, the
+evening notification says so, for example *"⚠ NVDA below stop"*.
 
 ## Your settings
 
