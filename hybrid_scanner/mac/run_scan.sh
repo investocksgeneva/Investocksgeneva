@@ -5,6 +5,7 @@
 # Writes   ~/HybridScanner/reports/YYYY-MM-DD/report.html (+ CSVs, charts)
 # Links    ~/HybridScanner/latest-report.html to the newest report
 # Shows    a macOS notification with the signals and watch list
+# Hands    the latest signals to the MT5 auto-trader (if MT5_FILES_DIR is set)
 # Reviews  your holdings in ~/HybridScanner/positions.csv (if present)
 # Logs to  ~/HybridScanner/logs/scan-YYYY-MM-DD.log
 #
@@ -32,6 +33,8 @@ ACCOUNT_EQUITY=100000
 RISK_PER_TRADE=0.01
 UNIVERSE=sp500
 EXTRA_ARGS=""
+LOT_SIZE=1         # share size step: 1 = whole shares, 0.1 = fractional (CFD accounts)
+MT5_FILES_DIR=""   # set by install.sh when MetaTrader 5 is found: enables the auto-trader hand-off
 # shellcheck source=/dev/null
 [ -f "$HOME_DIR/settings.env" ] && source "$HOME_DIR/settings.env"
 
@@ -42,14 +45,23 @@ if [ ! -x "$PY" ]; then
 fi
 
 cd "$REPO" || exit 1
+MT5_ARGS=()
+if [ -n "$MT5_FILES_DIR" ]; then
+  if [ -d "$MT5_FILES_DIR" ]; then
+    MT5_ARGS=(--mt5-orders "$MT5_FILES_DIR/hybrid_orders.csv")
+  else
+    notify "Hybrid scan: MetaTrader folder missing" "No orders sent to MT5. Run Update scanner to find it again."
+  fi
+fi
 scan() {
   echo "=== $(date) — hybrid scan (equity $ACCOUNT_EQUITY, risk $RISK_PER_TRADE, universe $UNIVERSE)"
   # shellcheck disable=SC2086  # EXTRA_ARGS is intentionally word-split
   "$PY" -m hybrid_scanner.main --universe "$UNIVERSE" \
-    --equity "$ACCOUNT_EQUITY" --risk "$RISK_PER_TRADE" \
+    --equity "$ACCOUNT_EQUITY" --risk "$RISK_PER_TRADE" --set "risk.lot_size=$LOT_SIZE" \
     --export --plot --output-dir "$OUT" --report "$OUT/report.html" \
     --state-file "$HOME_DIR/state/last_bar.txt" \
-    --track 5 --positions "$HOME_DIR/positions.csv" --notify macos --alert-title "Hybrid scan" $EXTRA_ARGS
+    --track 5 --positions "$HOME_DIR/positions.csv" --notify macos --alert-title "Hybrid scan" \
+    ${MT5_ARGS[@]+"${MT5_ARGS[@]}"} $EXTRA_ARGS  # bash 3.2-safe empty array
 }
 if [ -t 1 ]; then
   # Run by hand in Terminal: show progress as well as logging it.

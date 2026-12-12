@@ -92,3 +92,57 @@ def test_cli_output_dir_report_and_holiday_state(tmp_path, monkeypatch):
     args2 = [a.replace("day1", "day2") for a in args]
     assert main(args2) == 0
     assert not (tmp_path / "out/day2").exists()
+
+
+def _mt5_block():
+    """The installer's MetaTrader-detection section, runnable on its own."""
+    from pathlib import Path
+
+    src = (Path(__file__).parents[1] / "mac" / "install.sh").read_text()
+    start = src.index('step "Looking for MetaTrader 5')
+    end = src.index("# ----", start)
+    return src[start:end]
+
+
+def _run_mt5_block(tmp_path, settings_text):
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    repo = Path(__file__).parents[2]
+    home = tmp_path / "home"
+    prefix = home / "Library/Application Support/net.metaquotes.wine.metatrader5/drive_c"
+    (prefix / "Program Files/MetaTrader 5/MQL5/Experts").mkdir(parents=True)
+    (prefix / "Program Files/MetaTrader 5/terminal64.exe").write_text("")
+    (prefix / "users/user/AppData/Roaming/MetaQuotes/Terminal").mkdir(parents=True)
+    hdir = home / "HybridScanner"
+    hdir.mkdir()
+    (hdir / "settings.env").write_text(settings_text)
+    script = ('set -euo pipefail\nstep() { echo "> $1"; }\nok() { echo "  ok $1"; }\n'
+              f'REPO={shutil.os.fspath(repo)!r}\nHOME_DIR={shutil.os.fspath(hdir)!r}\n' + _mt5_block())
+    out = subprocess.run(["bash", "-c", script], env={"HOME": str(home), "PATH": "/usr/bin:/bin"},
+                         capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return prefix, hdir, out.stdout
+
+
+def test_installer_finds_mt5_and_sets_folder(tmp_path):
+    import subprocess
+
+    prefix, hdir, out = _run_mt5_block(tmp_path, "ACCOUNT_EQUITY=1000\n")
+    assert (prefix / "Program Files/MetaTrader 5/MQL5/Experts/HybridAutoTrader.mq5").exists()
+    files = prefix / "users/user/AppData/Roaming/MetaQuotes/Terminal/Common/Files"
+    assert files.is_dir() and (hdir / "AUTO-TRADING.txt").exists()
+    # settings.env must source cleanly in bash and give back the exact folder (it contains a space).
+    got = subprocess.run(["bash", "-c", f"source {hdir / 'settings.env'}; printf %s \"$MT5_FILES_DIR\""],
+                         capture_output=True, text=True).stdout
+    assert got == str(files)
+    # Re-running replaces the line instead of adding another.
+    _, again, _ = _run_mt5_block(tmp_path / "again", (hdir / "settings.env").read_text())
+    lines = (again / "settings.env").read_text().splitlines()
+    assert sum(line.startswith("MT5_FILES_DIR=") for line in lines) == 1
+
+
+def test_installer_respects_mt5_switched_off(tmp_path):
+    _, hdir, out = _run_mt5_block(tmp_path, 'MT5_FILES_DIR=""\n')
+    assert "switched off" in out and (hdir / "settings.env").read_text() == 'MT5_FILES_DIR=""\n'

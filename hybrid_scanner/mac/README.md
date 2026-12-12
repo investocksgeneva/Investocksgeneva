@@ -77,6 +77,7 @@ Open your **HybridScanner** folder: in Finder press ⇧⌘H, then double-click
 | **Open latest report** | Opens the most recent report in your browser |
 | **Edit settings** | Opens your account size and risk settings in TextEdit |
 | **Edit positions** | Opens your list of stocks you hold, which every report checks |
+| **AUTO-TRADING.txt** | How to switch on automatic trading in MetaTrader 5 (appears once MT5 is found) |
 | **Update scanner** | Downloads the latest version and reinstalls it |
 | **HOW TO USE.txt** | A one-page cheat sheet with every command |
 
@@ -158,6 +159,20 @@ decide:
 The notes column adds details such as *"touched stop 10-22, recovered"* or
 *"−4.5% from high since purchase"*. If a position needs a decision, the
 evening notification says so, for example *"⚠ NVDA below stop"*.
+
+## Automatic trading in MetaTrader 5 (optional)
+
+The scanner can hand each evening's signals to **MetaTrader 5** on this Mac. A
+small add-on inside MT5 (`HybridAutoTrader`) then buys them at the next US
+open, with stop-loss and take-profit attached, within hard limits: 1% risk per
+trade, at most 3 positions and 3% total risk, a pause after a 15% drawdown, and
+no chasing a stock that opened too far above its signal. It starts in
+**practice mode** (messages only), and your phone gets a message for every
+order.
+
+**Update scanner** finds MT5 and installs the add-on. The step-by-step guide
+is `AUTO-TRADING.txt` in your HybridScanner folder. Use a separate small
+account, because the add-on trades whichever account MT5 is logged into.
 
 ## Your settings
 

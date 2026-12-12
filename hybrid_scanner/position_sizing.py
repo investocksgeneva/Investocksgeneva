@@ -19,9 +19,18 @@ from dataclasses import dataclass
 from .config import RiskConfig
 
 
+def round_to_lot(raw: float, lot_size: float) -> float:
+    """Largest multiple of ``lot_size`` not above ``raw`` (never rounds up,
+    so risk never exceeds the budget). Whole numbers stay whole."""
+    if raw <= 0:
+        return 0.0
+    steps = math.floor(raw / lot_size + 1e-9)
+    return round(steps * lot_size, 6)
+
+
 @dataclass
 class PositionSize:
-    shares: int
+    shares: float
     risk_per_share: float
     dollar_risk: float
     position_value: float
@@ -35,7 +44,7 @@ def position_size(
     entry: float,
     stop: float,
     max_position_pct: float = 1.0,
-    lot_size: int = 1,
+    lot_size: float = 1.0,
 ) -> PositionSize:
     """Fixed-fractional sizing.
 
@@ -55,7 +64,7 @@ def position_size(
     by_notional = equity * max_position_pct / entry
     raw = min(by_risk, by_notional)
     capped_by = "risk" if by_risk <= by_notional else "max_position"
-    shares = int(math.floor(raw / lot_size) * lot_size)
+    shares = round_to_lot(raw, lot_size)
     if shares == 0 and raw > 0:
         capped_by = "lot_size"
     return PositionSize(

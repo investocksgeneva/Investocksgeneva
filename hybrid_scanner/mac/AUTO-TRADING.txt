@@ -1,0 +1,101 @@
+HYBRID AUTO-TRADER FOR METATRADER 5 — SET-UP AND DAILY USE
+==========================================================
+
+WHAT IT DOES
+  23:00 (Mon–Fri)  The scanner runs and leaves its new signals for MetaTrader.
+  15:30 next day   When the US market opens, the auto-trader (inside MT5 on this
+                   MacBook) buys each signal at market, with the stop-loss and
+                   take-profit already attached, within the limits below.
+  Your phone       Gets a push message for every order placed or skipped.
+
+  Stop-loss and take-profit sit on IC Markets' server once a trade is open, so
+  they work even if the MacBook is off afterwards. Only NEW orders need the
+  MacBook awake with MT5 open at the US open.
+
+THE LIMITS (inputs of the auto-trader; defaults shown)
+  DryRun               true    Practice mode: messages only, no real orders.
+  RiskPercent          1.0     Loss at the stop = 1% of equity per trade.
+                               Size is always rounded DOWN, never up.
+  MaxOpenPositions     3       At most 3 positions opened by the auto-trader.
+  MaxTotalRiskPercent  3.0     All its positions together risk at most 3%.
+  PauseDrawdownPercent 15      No new orders once equity is 15% below where it
+                               started. To restart after reviewing, set
+                               ResetStartEquity = true once.
+  MaxPositionValuePercent 100  One position is never worth more than your equity
+                               (a tight stop could otherwise mean a large position).
+  MaxChaseR            0.5     Skips a stock that opened too far above the
+                               signal's entry (or already below its stop).
+  It never touches positions you opened yourself, and never buys a stock it
+  already holds.
+
+  IMPORTANT: it trades whichever account MT5 is logged into. Use a separate small
+  account (for example $500–$1,000) and keep MT5 on the MacBook logged into it.
+
+ONE-TIME SET-UP (about 15 minutes)
+  0. Double-click "Edit settings" and set the size of the auto-trading account and
+     fractional shares, so the evening report sizes signals the same way:
+        ACCOUNT_EQUITY=1000
+        LOT_SIZE=0.1
+     (If LOT_SIZE is missing from your file, add that line.) Save.
+     Without fractional shares, a $1,000 account can't buy one $350 share within
+     its limits and the scanner drops the signal, so nothing reaches MT5.
+
+  1. Double-click "Update scanner" in the HybridScanner folder. It should say
+     "MetaTrader 5 found" and "Auto-trader copied into 1 MetaTrader Experts folder".
+     (If not: open MetaTrader 5 once, quit it, and run Update scanner again.)
+
+  2. Compile the auto-trader (turns the text file into a program MT5 can run):
+     MT5 menu Tools → MetaQuotes Language Editor (or press F4).
+     In its Navigator on the left: Experts → HybridAutoTrader.mq5, double-click.
+     Press Compile (F7). The bottom panel must say "0 errors". Close the editor.
+     (If you can't find the file there, open ~/HybridScanner/HybridAutoTrader.mq5
+     from the editor's File → Open and save it into the Experts folder.)
+
+  3. Allow automated trading:
+     Tools → Options → Expert Advisors → tick "Allow algorithmic trading". OK.
+     The "Algo Trading" button in the toolbar must be green.
+
+  4. Phone alerts:
+     On the phone, MT5 app → Settings → Messages (or Chats): note your MetaQuotes ID.
+     On the MacBook: Tools → Options → Notifications → tick "Enable Push
+     Notifications", type the ID, press Test. A test message reaches the phone.
+
+  5. Log in to the account the auto-trader should use (File → Login to Trade Account).
+
+  6. Start it:
+     Open any one chart (e.g. CBOE.US). In the Navigator: Expert Advisors →
+     drag HybridAutoTrader onto the chart.
+     Common tab: tick "Allow Algo Trading".  Inputs tab: leave DryRun = true.  OK.
+     Top-left of the chart now shows "Hybrid auto-trader ON — DRY RUN".
+
+  7. Keep the MacBook ready for 15:30 on weekdays:
+     • Plugged in, lid open, MT5 open (its window can be behind others, but don't
+       quit it or minimise it to the Dock).
+     • System Settings → Battery → Options → "Prevent automatic sleeping on power
+       adapter when the display is off" → ON.
+     • Optional, wakes the Mac at 15:15 on weekdays (asks for your password):
+         sudo pmset repeat wakeorpoweron MTWRF 15:15:00
+
+FIRST WEEK: PRACTICE, THEN SWITCH ON
+  With DryRun = true you get messages like
+    "[DRY RUN] Hybrid: would BUY 0.3 FDS.NYSE @ ~332.10 SL 302.57 TP 380.02 risk 8.90 USD"
+  Compare them with the evening report. When they look right:
+    right-click the chart → Expert Advisors → Properties → Inputs → DryRun = false → OK.
+  From then on orders are real.
+
+STOPPING IT
+  Instantly:   press the green "Algo Trading" button in MT5 (it turns red).
+  For a while: chart → Expert Advisors → Properties → TradingEnabled = false.
+  For good:    remove it from the chart (right-click → Expert Advisors → Remove), and in
+               ~/HybridScanner/settings.env set   MT5_FILES_DIR=""
+  Open positions keep their stop-loss and take-profit at the broker in all cases.
+
+WHERE TO LOOK
+  Chart top-left   status: positions, risk, pause level, orders waiting.
+  MT5 Toolbox      "Experts" tab: every decision, line by line.
+  Trade log        hybrid_trades_log.csv in MT5's Common/Files folder (the path is the
+                   MT5_FILES_DIR line in ~/HybridScanner/settings.env).
+  Phone            a message for every order placed, skipped or failed.
+
+Research tool, not investment advice. Automated trading can lose money quickly;
+use only money you can afford to lose.
