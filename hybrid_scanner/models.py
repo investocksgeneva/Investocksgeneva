@@ -84,7 +84,7 @@ class EntrySignal(BaseModel):
     r_multiple_target: float = Field(gt=0)
     rr_to_swing_high: float | None = None
 
-    shares: int = Field(ge=0)
+    shares: float = Field(ge=0)
     position_value: float = Field(ge=0)
     dollar_risk: float = Field(ge=0)
     account_risk_pct: float = Field(ge=0)
@@ -108,7 +108,7 @@ class EntrySignal(BaseModel):
             f"{self.ticker:<6} {self.timestamp:%Y-%m-%d %H:%M}  "
             f"entry {self.entry_price:>9.2f}  stop {self.stop_loss:>9.2f}  "
             f"target {self.target_price:>9.2f}  risk/sh {self.risk_per_share:>7.2f}  "
-            f"size {self.shares:>6}  ({self.r_multiple_target:.1f}R)  — {self.setup_type}"
+            f"size {self.shares:>6g}  ({self.r_multiple_target:.1f}R)  — {self.setup_type}"
         )
 
 

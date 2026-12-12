@@ -42,6 +42,7 @@ import pandas as pd
 
 from .config import ScannerConfig
 from .models import EntrySignal
+from .position_sizing import round_to_lot
 
 if TYPE_CHECKING:  # pragma: no cover
     from .signal_generator import PreparedTicker
@@ -58,7 +59,7 @@ _PRIORITY = {
 class _Position:
     ticker: str
     signal: EntrySignal
-    shares: int
+    shares: float
     entry: float
     stop: float
     target: float
@@ -172,7 +173,7 @@ class PortfolioBacktester:
                 bp = min(bp, cash)
             limits = {"risk": intended, "heat_cap": heat_room / rps, "buying_power": bp / (fill + comm)}
             binding = min(limits, key=limits.get)
-            shares = int(math.floor(max(limits[binding], 0.0) / lot) * lot)
+            shares = round_to_lot(max(limits[binding], 0.0), lot)
             if shares <= 0 or shares < bt.min_size_fraction * intended:
                 return skip(binding if binding != "risk" else "size_rounds_to_zero")
             cash -= shares * (fill + comm)

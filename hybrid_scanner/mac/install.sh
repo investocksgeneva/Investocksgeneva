@@ -86,6 +86,10 @@ ACCOUNT_EQUITY=100000
 # Risk per trade as a fraction of equity (0.01 = 1%)
 RISK_PER_TRADE=0.01
 
+# Share size step: 1 = whole shares; 0.1 if your broker allows fractional shares
+# (IC Markets share CFDs do), so small accounts can still size expensive stocks
+LOT_SIZE=1
+
 # Universe: sp500
 UNIVERSE=sp500
 
@@ -106,6 +110,45 @@ else
   ok "Kept your existing positions.csv"
 fi
 chmod +x "$REPO/hybrid_scanner/mac/"*.sh
+
+# --------------------------------------------------------------------------- #
+step "Looking for MetaTrader 5 (for the optional auto-trader)"
+# The Mac version of MT5 runs inside a Windows layer: each copy has a "drive_c"
+# folder under Application Support. Prefer an IC Markets copy if there are several.
+MT5_DRIVE=""
+while IFS= read -r d; do
+  find "$d" -maxdepth 4 -name terminal64.exe 2>/dev/null | grep -q . || continue
+  if [ -z "$MT5_DRIVE" ] || printf '%s' "$d" | grep -qi icmarkets; then MT5_DRIVE="$d"; fi
+done < <(find "$HOME/Library/Application Support" -maxdepth 2 -type d -name drive_c 2>/dev/null)
+CUR_MT5="$(sed -n 's/^MT5_FILES_DIR=//p' "$HOME_DIR/settings.env" | tail -1)"
+if [ -z "$MT5_DRIVE" ]; then
+  ok "MetaTrader 5 not found on this Mac: auto-trading stays off (open MT5 once, then run Update scanner)"
+else
+  MT5_TERMINAL="$(find "$MT5_DRIVE/users" -maxdepth 5 -type d -path '*/MetaQuotes/Terminal' 2>/dev/null | head -1 || true)"
+  copied=0
+  while IFS= read -r experts; do
+    cp "$REPO/hybrid_scanner/mql5/HybridAutoTrader.mq5" "$experts/" && copied=$((copied + 1))
+  done < <(find "$MT5_DRIVE" -maxdepth 8 -type d -path '*/MQL5/Experts' 2>/dev/null)
+  cp "$REPO/hybrid_scanner/mql5/HybridAutoTrader.mq5" "$REPO/hybrid_scanner/mac/AUTO-TRADING.txt" "$HOME_DIR/"
+  ok "Auto-trader copied into $copied MetaTrader Experts folder(s) — see AUTO-TRADING.txt to switch it on"
+  if [ -z "$MT5_TERMINAL" ]; then
+    ok "MT5 has not created its shared folder yet: open MetaTrader 5 once, then run Update scanner again"
+  elif [ "$CUR_MT5" = '""' ]; then
+    ok "Order hand-off to MT5 is switched off in settings.env (MT5_FILES_DIR=\"\") — left as you set it"
+  else
+    MT5_FILES="$MT5_TERMINAL/Common/Files"
+    mkdir -p "$MT5_FILES"
+    LINE="MT5_FILES_DIR=$(printf '%q' "$MT5_FILES")"
+    if grep -q '^MT5_FILES_DIR=' "$HOME_DIR/settings.env"; then
+      LINE="$LINE" awk '/^MT5_FILES_DIR=/ { print ENVIRON["LINE"]; next } { print }' "$HOME_DIR/settings.env" \
+        >"$HOME_DIR/settings.env.tmp" && mv "$HOME_DIR/settings.env.tmp" "$HOME_DIR/settings.env"
+    else
+      printf '\n# MetaTrader 5 shared folder: each scan leaves its orders here for the auto-trader.\n# To stop handing orders to MT5, change this line to: MT5_FILES_DIR=""\n%s\n' "$LINE" \
+        >>"$HOME_DIR/settings.env"
+    fi
+    ok "Scans will hand their orders to MT5 via: $MT5_FILES"
+  fi
+fi
 
 # --------------------------------------------------------------------------- #
 step "Adding double-click shortcuts to $HOME_DIR"
@@ -161,6 +204,7 @@ DOUBLE-CLICK SHORTCUTS (in this folder)
   Open latest report.command  open the most recent report in your browser
   Edit settings.command       change account size, risk per trade, options
   Edit positions.command      list the stocks you hold; every report checks them
+  AUTO-TRADING.txt            optional: let MetaTrader 5 place the signals automatically
   Update scanner.command      download the latest version and reinstall
 
   First time only: if macOS asks "Are you sure you want to open it?", click Open.

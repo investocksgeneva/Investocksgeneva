@@ -40,7 +40,7 @@ def format_signal(s: EntrySignal) -> str:
         f"Entry {s.entry_price:.2f} | Stop {s.stop_loss:.2f} | Target {s.target_price:.2f} "
         f"({s.r_multiple_target:.1f}R)\n"
         f"Risk/share {s.risk_per_share:.2f} ({s.stop_atr_multiple:.2f} ATR) | "
-        f"Size {s.shares} sh (${s.position_value:,.0f}, risk ${s.dollar_risk:,.0f})\n"
+        f"Size {s.shares:g} sh (${s.position_value:,.0f}, risk ${s.dollar_risk:,.0f})\n"
         f"{s.reason} | {s.timestamp:%Y-%m-%d %H:%M} {s.timeframe}"
     )
 

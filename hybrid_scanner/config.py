@@ -301,7 +301,10 @@ class RiskConfig:
     #: 10% lets a cash account hold ~10 positions, matching the default
     #: backtest.max_positions; at 25% buying power ran out after ~4.
     max_position_pct: float = 0.10
-    lot_size: int = 1
+    #: Size step in shares. 1 = whole shares; 0.1 (or 0.01) for brokers and CFD
+    #: accounts that allow fractional shares, so small accounts can still
+    #: size a $300 stock at 1% risk instead of rounding it to zero.
+    lot_size: float = 1.0
 
     entry_method: EntryMethod = "close"
     #: For "breakout" entries: buy-stop this many ATRs above the signal high.

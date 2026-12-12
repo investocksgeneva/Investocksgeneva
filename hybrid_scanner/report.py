@@ -113,7 +113,7 @@ def write_html_report(
                 f'<span class="stop">Stop <b>{s.stop_loss:,.2f}</b></span>',
                 f'<span class="target">Target <b>{s.target_price:,.2f}</b> ({s.r_multiple_target:.1f}R)</span>',
                 f"<span>Risk/share {s.risk_per_share:,.2f} ({s.stop_atr_multiple:.2f} ATR)</span>",
-                f"<span>Size <b>{s.shares}</b> sh · ${s.position_value:,.0f} · risk ${s.dollar_risk:,.0f}{rr}</span>",
+                f"<span>Size <b>{s.shares:g}</b> sh · ${s.position_value:,.0f} · risk ${s.dollar_risk:,.0f}{rr}</span>",
                 "</div>",
                 _img(plots.get((s.ticker, s.timestamp))),
                 "</div>",

@@ -317,6 +317,9 @@ def build_parser() -> argparse.ArgumentParser:
                    help="follow up on signals from the previous N trading days (target hit, stopped, still valid…)")
     g.add_argument("--positions", metavar="CSV",
                    help="your open positions (ticker, bought_on, price, shares, stop, target) — reviewed every run")
+    g.add_argument("--mt5-orders", metavar="PATH",
+                   help="write the latest bar's signals as an order file for the MT5 auto-trader "
+                        "(file, or MT5's Common/Files folder)")
     g.add_argument("--output-dir", metavar="DIR", help="write CSVs and charts here instead of ./output")
     g.add_argument("--report", metavar="PATH", help="write a self-contained HTML report (signals, charts, watch list)")
     g.add_argument("--state-file", metavar="PATH",
@@ -493,6 +496,12 @@ def main(argv: list[str] | None = None) -> int:
                                         recent=tracked, recent_window=args.track, positions=holdings)
         log.info("Wrote report %s", report_path)
 
+    if args.mt5_orders:  # latest bar only: older signals are stale for a new entry.
+        # Written before alerts so a failed pop-up never blocks trading
+        from .mt5_orders import write_mt5_orders
+
+        path = write_mt5_orders(args.mt5_orders, report.signals)
+        log.info("Wrote %d order(s) for MT5 to %s", len(report.signals), path)
     dry = not args.live_alerts
     header = alert_header(report, to_alert, args.alert_window, args.alert_title, len(prepared))
     notifiers = []

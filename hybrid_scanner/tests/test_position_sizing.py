@@ -43,3 +43,20 @@ def test_tight_stop_widened_to_noise_floor():
     plan, _ = build_trade_plan(cfg, signal_close=100, signal_high=101, pullback_low=99.9, swing_high=105, atr=2.0)
     assert plan.stop == pytest.approx(99.0)
     assert plan.notes
+
+
+def test_fractional_lot_size_lets_small_accounts_size_expensive_stocks():
+    from hybrid_scanner.position_sizing import position_size
+
+    # $1,000 account, 1% risk, 10% max position: a $354 stock can't take one whole share.
+    whole = position_size(1000, 0.01, 353.80, 347.38, max_position_pct=0.10)
+    assert whole.shares == 0 and whole.capped_by == "lot_size"
+    frac = position_size(1000, 0.01, 353.80, 347.38, max_position_pct=0.10, lot_size=0.1)
+    assert frac.shares == 0.2 and frac.position_value <= 100      # capped by max position, rounded down
+    assert position_size(100_000, 0.01, 100, 96, lot_size=1).shares == 250  # whole shares unchanged
+
+
+def test_round_to_lot_never_rounds_up():
+    from hybrid_scanner.position_sizing import round_to_lot
+
+    assert round_to_lot(0.29999, 0.1) == 0.2 and round_to_lot(0.3, 0.1) == 0.3 and round_to_lot(7.9, 1) == 7
